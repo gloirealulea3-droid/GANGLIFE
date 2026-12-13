@@ -52,13 +52,32 @@ public class GangLife : Script
     string mText = "";
 
     const int ItemCount = 11;
+    bool evOk, announced;
+    MethodInfo ikp;
+    Type keyType;
+    int[] watch = { 113, 97, 71, 100, 102, 101, 38, 40, 13 };
+    Dictionary<int, bool> prevKey = new Dictionary<int, bool>();
 
     public GangLife()
     {
         Tick += OnTick;
-        EventInfo ev = typeof(Script).GetEvent("KeyDown");
-        Delegate kd = Delegate.CreateDelegate(ev.EventHandlerType, this, typeof(GangLife).GetMethod("OnKeyRaw", BindingFlags.Instance | BindingFlags.NonPublic));
-        ev.AddEventHandler(this, kd);
+        try
+        {
+            EventInfo ev = typeof(Script).GetEvent("KeyDown");
+            Delegate kd = Delegate.CreateDelegate(ev.EventHandlerType, this, typeof(GangLife).GetMethod("OnKeyRaw", BindingFlags.Instance | BindingFlags.NonPublic));
+            ev.AddEventHandler(this, kd);
+            evOk = true;
+        }
+        catch (Exception) { evOk = false; }
+        try
+        {
+            foreach (MethodInfo m in typeof(Game).GetMethods())
+            {
+                ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "IsKeyPressed" && ps.Length == 1 && ps[0].ParameterType.IsEnum) { ikp = m; keyType = ps[0].ParameterType; break; }
+            }
+        }
+        catch (Exception) { }
         Aborted += (s, e) => ShowTerritory(false);
         Interval = 0;
         nextOffer = Game.GameTime + 90000;
@@ -71,15 +90,33 @@ public class GangLife : Script
     void AddRep(int n) { if (gi >= 0) repOf[gi] = Math.Max(0, repOf[gi] + n); }
     int Rank() { int r = 0; for (int i = 0; i < RankReq.Length; i++) if (Rep() >= RankReq[i]) r = i; return r; }
 
-    // Key codes: F2=113, Numpad1=97, Numpad4=100, Numpad6=102, Numpad5=101, Up=38, Down=40, Enter=13
+    // Key codes: F2=113, Numpad1=97, G=71, Numpad4=100, Numpad6=102, Numpad5=101, Up=38, Down=40, Enter=13
     void OnKeyRaw(object sender, EventArgs e)
     {
         int k = Convert.ToInt32(e.GetType().GetProperty("KeyCode").GetValue(e, null));
-        if (k == 113 || k == 97) { menuOpen = !menuOpen; return; }
+        HandleKey(k);
+    }
+
+    void HandleKey(int k)
+    {
+        if (k == 113 || k == 97 || k == 71) { menuOpen = !menuOpen; return; }
         if (!menuOpen) return;
         if (k == 100 || k == 38) sel = (sel + ItemCount - 1) % ItemCount;
         if (k == 102 || k == 40) sel = (sel + 1) % ItemCount;
         if (k == 101 || k == 13) Act(sel);
+    }
+
+    void PollKeys()
+    {
+        if (ikp == null) return;
+        foreach (int k in watch)
+        {
+            bool now = false;
+            try { now = (bool)ikp.Invoke(null, new object[] { Enum.ToObject(keyType, k) }); } catch (Exception) { }
+            bool was; prevKey.TryGetValue(k, out was);
+            if (now && !was) HandleKey(k);
+            prevKey[k] = now;
+        }
     }
 
     void Act(int i)
@@ -244,6 +281,8 @@ public class GangLife : Script
         Ped p = Game.Player.Character;
         if (p == null || !p.Exists()) return;
         float dt = Game.LastFrameTime;
+        if (!announced) { announced = true; Say("GangLife loaded. Menu: Numpad 1, F2 or G (" + (evOk ? "events" : ikp != null ? "polling" : "no keys!") + ")"); }
+        if (!evOk) PollKeys();
 
         if (gi >= 0)
         {
